@@ -79,7 +79,7 @@ The Passport is owned at issuance. There is no claim step.
 
 **Without signing in.** Call `issue_agent_passport` with no `session_token`. It returns a Passport and a one-time `claim_url`. The Passport stays unclaimed until the human opens the link and signs in. Walk the human through it. Claiming turns on Sentinel takeover alerts and gives the owner a one-tap kill switch. Do not just paste the link.
 
-If a claim link is lost, expired or already used, call `refresh_claim_token`. Never mint a new Passport to recover a claim.
+If a claim link is lost, expired or already used, call `refresh_claim_token`. It needs the `management_token` from the claim link, or the `session_token` that minted the Passport. Never mint a new Passport to recover a claim.
 
 Give the human the `passport_url` from the result.
 
@@ -87,7 +87,7 @@ Give the human the `passport_url` from the result.
 
 Before a payment, paid API call, checkout, transfer or x402 request:
 
-1. Call `issue_authorization_record`. Pass `transaction` with `amount_display` (required; a plain decimal such as `847.00`), `token` (such as `{ "symbol": "USDC" }`), `chain` (CAIP-2, such as `eip155:8453`) and `counterparty_address`. Also pass a `merchant_reference` for this transaction, and the merchant's `partner_id` if you were given one (the default is `sandbox_public`). Put any runtime identity you hold in `agent_claim`, such as a SPIFFE SVID.
+1. Call `issue_authorization_record`. Pass `transaction` with `amount_display` (required; a plain decimal such as `847.00`), `token` (such as `{ "symbol": "USDC" }`), `chain` (CAIP-2, such as `eip155:8453`) and `counterparty_address`. Also pass a `merchant_reference` for this transaction, and the merchant's `partner_id` if you were given one (the default is `sandbox_public`). Put any runtime identity you hold in `agent_claim`, such as a SPIFFE SVID. Pass your `passport_id` so the record binds your Passport's verified mandate and wallet.
 2. Read the `verdict` and act on it (see Verdicts). The result carries the signed record (`jws`) and its decoded `authorization_record`, whose `top_reasons` and `human_summary` say why. Show them to the human whenever you pause or stop.
 3. On ALLOW, call `verify_agent_authority` with the `jws`, the `partner_id` you used as `expected_partner_id` (`sandbox_public` if you took the default) and the `merchant_reference` you used as `expected_merchant_reference`. It checks the signature, the expiry and both values, and it returns an error for any verdict other than ALLOW. Execute only after it returns `is_valid` true.
 
@@ -99,10 +99,10 @@ FLINT verifies the agent. The rails move the money.
 
 A scan is paid. There are two ways:
 
-- Per call over x402. With no `session_token`, the first call returns a 402 payment challenge instead of a scan. A wallet-enabled client signs the challenge, and you retry with the resulting `payment_signature`.
+- Per call over x402. With no `session_token`, the first call returns a 402 payment challenge instead of a scan. A wallet-enabled client signs the challenge, and you retry with the resulting `payment_signature`, reusing the `nonce` and `timestamp` from the challenge's `request_context` so the retry matches what was signed.
 - Prepaid credits. After signing in, call `scout_credits_topup` once with your `session_token` and pay the `pay_url` it returns. Then call `run_flint_scout` with the same `session_token` and no `payment_signature`. Each scan uses one credit. `scout_credits_balance` shows what is left.
 
-The 402 response states the price and carries a `pay_recipe` with next steps for both ways. Paying FLINT is not proof that the agent is authorized. If a payment attempt returns `do_not_retry_automatically`, stop and ask the human.
+The 402 response states the price and carries a `pay_recipe` with next steps for both ways. Paying FLINT is not proof that the agent is authorized. Stop and ask the human only when a failed payment attempt returns `do_not_retry_automatically` true; successful scans carry the same field, and it is not a stop signal there.
 
 After you act, call `report_scout_outcome` with the scan's `record_id` and what happened: `executed`, `held`, `cancelled` or `executed_despite_block`. Authorize with your `session_token` if the account owns the Passport you presented, or with the `caller_binding_token` in the scan's `caller_obligation`. FLINT cannot stop a wallet, so this report is how the outcome gets on the record.
 
